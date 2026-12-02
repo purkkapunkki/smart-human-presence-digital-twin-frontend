@@ -3,15 +3,53 @@
 import QRCode from "qrcode";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-// Put this page on a screen next to the check-in zone. Phones scan the codes to
-// open the login page or the decline page. Set NEXT_PUBLIC_APP_URL to the
-// address phones can reach (e.g. http://192.168.1.20:3000), because
-// "localhost" only works on this machine.
+// Put this page on a screen next to the check-in zone. Phones on the same
+// Wi-Fi scan the codes to open the login page or the decline page. Nothing is
+// published: the codes point to this computer's network address. Opened here
+// as "localhost", the page asks the app for that address (/api/lan-address),
+// because "localhost" on a phone is the phone itself. NEXT_PUBLIC_APP_URL
+// overrides it.
 const CONFIGURED_APP_URL = process.env.NEXT_PUBLIC_APP_URL;
 
 const subscribe = () => () => {};
 const getBrowserAppUrl = () => window.location.origin;
 const getServerAppUrl = () => "";
+
+const isLocalhostUrl = (url: string) =>
+  /\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(url);
+
+// Same protocol and port, with this computer's network address as the host
+function useNetworkAppUrl(browserAppUrl: string) {
+  const [networkUrl, setNetworkUrl] = useState<string | null>(null);
+  const [lookupFailed, setLookupFailed] = useState(false);
+  const needed = !CONFIGURED_APP_URL && isLocalhostUrl(browserAppUrl);
+
+  useEffect(() => {
+    if (!needed) return;
+    let cancelled = false;
+    fetch("/api/lan-address", { cache: "no-store" })
+      .then((response) => response.json() as Promise<{ addresses?: string[] }>)
+      .then(({ addresses }) => {
+        if (cancelled) return;
+        const ip = addresses?.[0];
+        if (!ip) {
+          setLookupFailed(true);
+          return;
+        }
+        const url = new URL(browserAppUrl);
+        url.hostname = ip;
+        setNetworkUrl(url.origin);
+      })
+      .catch(() => {
+        if (!cancelled) setLookupFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [browserAppUrl, needed]);
+
+  return { networkUrl: needed ? networkUrl : null, lookupFailed: needed && lookupFailed };
+}
 
 function QrCode({ url, label }: { url: string; label: string }) {
   const [qr, setQr] = useState<{ url: string; svg: string } | null>(null);
@@ -59,12 +97,15 @@ export default function QrPage() {
     getServerAppUrl,
   );
   const [editedUrl, setEditedUrl] = useState<string | null>(null);
+  const { networkUrl, lookupFailed } = useNetworkAppUrl(browserAppUrl);
 
-  const appUrl = (editedUrl ?? CONFIGURED_APP_URL ?? browserAppUrl).replace(
-    /\/+$/,
-    "",
-  );
-  const isLocalhost = /\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(appUrl);
+  const appUrl = (
+    editedUrl ??
+    CONFIGURED_APP_URL ??
+    networkUrl ??
+    browserAppUrl
+  ).replace(/\/+$/, "");
+  const isLocalhost = isLocalhostUrl(appUrl);
 
   return (
     <main className="flex flex-1 items-center justify-center p-4">
@@ -88,10 +129,15 @@ export default function QrPage() {
           </section>
         </div>
 
-        {isLocalhost ? (
+        {isLocalhost && (lookupFailed || editedUrl !== null) ? (
           <p className="mt-4 text-center text-xs text-amber-700" role="status">
-            Phones can&apos;t open localhost. Enter this computer&apos;s
-            network address below, or set NEXT_PUBLIC_APP_URL.
+            Phones can&apos;t open localhost. Connect this computer to the
+            same Wi-Fi as the phones, or enter its network address below.
+          </p>
+        ) : null}
+        {!isLocalhost ? (
+          <p className="mt-4 text-center text-xs text-gray-500">
+            Phones must be on the same Wi-Fi as this computer.
           </p>
         ) : null}
 
