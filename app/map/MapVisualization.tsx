@@ -2,12 +2,24 @@ import type {
   AnonymousPresence,
   BackendMap,
   CurrentUser,
+  Person,
 } from "../backend-contracts";
 
 type MapVisualizationProps = {
   map: BackendMap;
   users: CurrentUser[];
   presences?: AnonymousPresence[];
+  people?: Person[];
+};
+
+const ANONYMOUS_COLOR = "#1f2937";
+
+type Marker = {
+  key: string;
+  x: number;
+  y: number;
+  label: string;
+  color: string;
 };
 
 function getZoneCenter(polygon: [number, number][]) {
@@ -26,14 +38,39 @@ export default function MapVisualization({
   map,
   users,
   presences = [],
+  people = [],
 }: MapVisualizationProps) {
+  // Camera people: checked-in people by name, everyone else as "Anonymous".
+  // When people are available they replace the per-zone detections below,
+  // so the same person is not drawn twice.
+  const personMarkers: Marker[] = people.map((person) => ({
+    key: `person-${person.person_id}`,
+    x: person.x,
+    y: person.y,
+    label: person.user?.username ?? "Anonymous",
+    color: person.user?.avatarColor ?? ANONYMOUS_COLOR,
+  }));
+
   // Sensor detections are anonymous, so they are drawn without names
-  const detections = presences.flatMap((presence) =>
-    presence.movement_events.map((event, index) => ({
-      key: `${presence.zone_id}-${index}`,
-      ...event,
-    })),
-  );
+  const detections = people.length
+    ? []
+    : presences.flatMap((presence) =>
+        presence.movement_events.map((event, index) => ({
+          key: `${presence.zone_id}-${index}`,
+          ...event,
+        })),
+      );
+
+  // Users bound to a person are already drawn as that person
+  const userMarkers: Marker[] = users
+    .filter((user) => user.personId == null)
+    .map((user) => ({
+      key: `user-${user.username}`,
+      x: user.location.x,
+      y: user.location.y,
+      label: user.username,
+      color: user.avatarColor,
+    }));
 
   return (
     <div
@@ -111,9 +148,9 @@ export default function MapVisualization({
         />
       ))}
 
-      {users.map((user) => {
-        const xPosition = (user.location.x / map.width) * 100;
-        const yPosition = (user.location.y / map.height) * 100;
+      {[...personMarkers, ...userMarkers].map((marker) => {
+        const xPosition = (marker.x / map.width) * 100;
+        const yPosition = (marker.y / map.height) * 100;
         const labelHorizontalPosition = xPosition > 82 ? "right-4" : "left-4";
         const labelVerticalPosition =
           yPosition < 12
@@ -124,20 +161,20 @@ export default function MapVisualization({
 
         return (
           <span
-            key={user.username}
+            key={marker.key}
             className="absolute -translate-x-1/2 -translate-y-1/2 transition-[left,top] duration-300 ease-out motion-reduce:transition-none"
             style={{ left: `${xPosition}%`, top: `${yPosition}%` }}
             role="img"
-            aria-label={`${user.username} at ${user.location.x}, ${user.location.y}`}
+            aria-label={`${marker.label} at ${marker.x}, ${marker.y}`}
           >
             <span
               className="block size-4 rounded-full border-2 border-white shadow-md ring-1 ring-black/20"
-              style={{ backgroundColor: user.avatarColor }}
+              style={{ backgroundColor: marker.color }}
             />
             <span
               className={`absolute ${labelHorizontalPosition} ${labelVerticalPosition} whitespace-nowrap rounded-sm border border-gray-200 bg-white/95 px-2 py-1 text-xs font-medium text-gray-900 shadow-sm`}
             >
-              {user.username}
+              {marker.label}
             </span>
           </span>
         );

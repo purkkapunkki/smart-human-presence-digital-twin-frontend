@@ -2,7 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import type { BackendMap, BackendState } from "../backend-contracts";
+import type {
+  BackendMap,
+  BackendState,
+  CheckinError,
+  PersonId,
+} from "../backend-contracts";
 import { BACKEND_URL } from "../backend-url";
 import { useCurrentUser, useSocket } from "../SocketProvider";
 import MapVisualization from "./MapVisualization";
@@ -21,6 +26,8 @@ export default function MapPage() {
   const [socketStatus, setSocketStatus] = useState(
     socket.connected ? "Connected" : "Connecting",
   );
+  const [checkinMessage, setCheckinMessage] = useState<string | null>(null);
+  const [isCheckingIn, setIsCheckingIn] = useState(false);
   const currentUsername = currentUser?.username;
 
   useEffect(() => {
@@ -71,33 +78,70 @@ export default function MapPage() {
         return;
       }
 
+      const nextPersonId = matchingUser.personId ?? null;
+
       setCurrentUser((previousUser) => {
         if (
           !previousUser ||
           previousUser.username.toLowerCase() !== normalizedUsername ||
           (previousUser.location.x === matchingUser.location.x &&
-            previousUser.location.y === matchingUser.location.y)
+            previousUser.location.y === matchingUser.location.y &&
+            (previousUser.personId ?? null) === nextPersonId)
         ) {
           return previousUser;
         }
 
-        return { ...previousUser, location: matchingUser.location };
+        return {
+          ...previousUser,
+          location: matchingUser.location,
+          personId: nextPersonId,
+        };
       });
     };
 
     const handleConnect = () => setSocketStatus("Connected");
     const handleDisconnect = () => setSocketStatus("Disconnected");
 
+    const handleCheckinSuccess = ({ personId }: { personId: PersonId }) => {
+      setIsCheckingIn(false);
+      setCheckinMessage(null);
+      setCurrentUser((previousUser) =>
+        previousUser ? { ...previousUser, personId } : previousUser,
+      );
+    };
+    const handleCheckinError = (payload: CheckinError) => {
+      setIsCheckingIn(false);
+      setCheckinMessage(payload.message);
+    };
+    const handleCheckinLost = (payload: { message: string }) => {
+      setCheckinMessage(payload.message);
+      setCurrentUser((previousUser) =>
+        previousUser ? { ...previousUser, personId: null } : previousUser,
+      );
+    };
+
     socket.on("state:update", handleStateUpdate);
     socket.on("connect", handleConnect);
     socket.on("disconnect", handleDisconnect);
+    socket.on("checkin:success", handleCheckinSuccess);
+    socket.on("checkin:error", handleCheckinError);
+    socket.on("checkin:lost", handleCheckinLost);
 
     return () => {
       socket.off("state:update", handleStateUpdate);
       socket.off("connect", handleConnect);
       socket.off("disconnect", handleDisconnect);
+      socket.off("checkin:success", handleCheckinSuccess);
+      socket.off("checkin:error", handleCheckinError);
+      socket.off("checkin:lost", handleCheckinLost);
     };
   }, [currentUsername, setCurrentUser, socket]);
+
+  const handleCheckin = () => {
+    setIsCheckingIn(true);
+    setCheckinMessage(null);
+    socket.emit("checkin");
+  };
 
   const handleLogout = () => {
     setIsLoggingOut(true);
@@ -169,8 +213,15 @@ export default function MapPage() {
           ) : mapData ? (
             <MapVisualization
               map={mapData}
-              users={backendState?.loggedInUsers ?? [currentUser]}
+              // With check-in on, people are drawn from the camera only:
+              // an unbound user has no position and appears as "Anonymous"
+              users={
+                backendState?.checkinRequired
+                  ? []
+                  : (backendState?.loggedInUsers ?? [currentUser])
+              }
               presences={backendState?.anonymousPresences}
+              people={backendState?.people}
             />
           ) : null}
         </section>
@@ -184,6 +235,35 @@ export default function MapPage() {
           <p className="text-sm text-gray-500">
             Position: {currentUser.location.x}, {currentUser.location.y}
           </p>
+          {backendState?.checkinRequired !== false ? (
+            <div className="mt-3" aria-live="polite">
+              {currentUser.personId != null ? (
+                <p className="text-sm text-green-700">
+                  Checked in: the camera follows you as person{" "}
+                  {currentUser.personId}.
+                </p>
+              ) : (
+                <>
+                  <p className="text-sm text-amber-700">
+                    Not checked in: you appear on the map as Anonymous.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCheckin}
+                    disabled={isCheckingIn}
+                    className="mt-2 bg-blue-500 text-white p-2 rounded-(--rounded-corners) hover:bg-blue-600 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {isCheckingIn ? "Checking in..." : "Check in again"}
+                  </button>
+                </>
+              )}
+              {checkinMessage ? (
+                <p className="mt-2 text-sm text-red-600" role="status">
+                  {checkinMessage}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </section>
 
         <TemporaryMovementForm />
@@ -207,6 +287,11 @@ export default function MapPage() {
                         {user.location.x}, {user.location.y}
                         {" | "}
                         {user.avatarColor}
+                        {backendState.checkinRequired
+                          ? user.personId != null
+                            ? ` | person ${user.personId}`
+                            : " | not checked in"
+                          : null}
                       </li>
                     ))}
                   </ul>

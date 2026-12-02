@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { useCurrentUser, useSocket } from "./SocketProvider";
@@ -28,6 +29,7 @@ export default function Home() {
       username?: string;
       avatarColor?: string;
       location?: { x: number; y: number };
+      personId?: number | null;
       message?: string;
     }) => {
       if (loginTimeoutRef.current) {
@@ -39,6 +41,7 @@ export default function Home() {
         username: payload.username ?? username.trim(),
         avatarColor: payload.avatarColor ?? avatarColor ?? DEFAULT_AVATAR_COLOR,
         location: payload.location ?? DEFAULT_USER_LOCATION,
+        personId: payload.personId ?? null,
       };
 
       setCurrentUser(nextUser);
@@ -122,6 +125,10 @@ export default function Home() {
   return (
     <main className="min-h-screen flex items-center justify-center">
       <div className="shadow-lg w-fit mx-auto p-5 rounded-(--rounded-corners)">
+        <p className="mb-3 max-w-xs text-sm text-gray-600">
+          Stand alone in the marked check-in zone, then log in. The camera
+          links your name to you; it never sees your name.
+        </p>
         <form onSubmit={handleSubmit} className="flex flex-col gap-0.5">
           <section className="flex flex-col mb-2">
             <label htmlFor="username">
@@ -163,6 +170,15 @@ export default function Home() {
             {isSubmitting ? "Logging in..." : "Log in"}
           </button>
         </form>
+        <p className="mt-3 text-center text-xs text-gray-500">
+          <Link href="/qr" className="underline">
+            Show QR codes
+          </Link>
+          {" · "}
+          <Link href="/decline" className="underline">
+            I don&apos;t want to be filmed
+          </Link>
+        </p>
       </div>
     </main>
   );

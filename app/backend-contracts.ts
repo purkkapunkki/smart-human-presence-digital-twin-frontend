@@ -3,10 +3,15 @@ export type UserLocation = {
   y: number;
 };
 
+// Person seen by the cameras (merged across cameras by the sensor)
+export type PersonId = number;
+
 export type CurrentUser = {
   username: string;
   avatarColor: string;
   location: UserLocation;
+  // Camera person bound at check-in; null once the camera loses them (= Anonymous)
+  personId?: PersonId | null;
 };
 
 export type MovementEvent = {
@@ -25,9 +30,43 @@ export type SensorUpdate = {
 
 export type AnonymousPresence = SensorUpdate;
 
+// Person from the camera (tracks:update `people`), as broadcast in state:update
+export type Person = {
+  person_id: PersonId;
+  x: number;
+  y: number;
+  in_checkin_zone: boolean;
+  // null = not checked in, shown as "Anonymous"
+  user: { username: string; avatarColor: string } | null;
+};
+
+// Kill switch. camerasOn is what the cameras report with camera:status.
+export type PrivacyStatus = {
+  filmingAllowed: boolean;
+  activeDeclines: number;
+  cameraCount: number;
+  camerasOn: number;
+};
+
 export type BackendState = {
   loggedInUsers: CurrentUser[];
   anonymousPresences: AnonymousPresence[];
+  people?: Person[];
+  checkinRequired?: boolean;
+  privacy?: PrivacyStatus;
+};
+
+export type CheckinError = {
+  message: string;
+  reason?:
+    | "filming_off"
+    | "no_camera"
+    | "timeout"
+    | "invalid_reply"
+    | "empty"
+    | "several"
+    | "person_taken"
+    | "not_logged_in";
 };
 
 export type BackendMap = {

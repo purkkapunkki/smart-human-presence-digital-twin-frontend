@@ -20,6 +20,43 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Check-in login
+
+Users stand alone in the marked check-in zone and log in. The backend links
+the login to the one person the camera sees in the zone (see the backend's
+`docs/api-spec.md`, section "Check-in").
+
+- `/` login page. Shows the backend's message if check-in fails, e.g.
+  "Step into the check-in zone alone".
+- `/qr` two QR codes for a screen next to the check-in zone: one opens the
+  login page, one opens the decline page. Phones can't reach `localhost`, so
+  set `NEXT_PUBLIC_APP_URL` (e.g. `http://192.168.1.20:3000`) or edit the
+  address on the page. Phones also need
+  `NEXT_PUBLIC_BACKEND_URL` pointing to a reachable backend address.
+- `/map` draws the people the camera sees: checked-in people by name, everyone
+  else as "Anonymous". If the camera loses a user they see a "Check in again" button.
+
+Socket.IO events used: `login`, `login:success`, `login:error`, `checkin`,
+`checkin:success`, `checkin:error`, `checkin:lost`, `state:update`
+(`people`, `checkinRequired`).
+
+To test without a camera, run the backend and its mock camera
+(`npm run mock-camera` in the backend's `server/` folder).
+
+## Camera kill switch
+
+- `/decline` one "I don't want to be filmed" button. No login and no camera
+  needed, nothing about the person is sent. It calls the backend's
+  `POST /api/privacy/decline` (the same endpoint a physical button would use).
+- Every page shows a banner: "Cameras on" or "Cameras off". It reflects what
+  the cameras report (`camerasOn` in the backend status: `camera:status`, or a
+  camera that keeps sending `tracks:update`),
+  not just the backend flag, and says when filming was declined.
+  It updates from `state:update` (`privacy`) and also polls
+  `GET /api/privacy` every second, so it works without being logged in.
+
+To test without a camera, run the backend's `npm run mock-camera-privacy`.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
